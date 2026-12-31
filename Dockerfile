@@ -3,6 +3,8 @@ FROM alpine:3.22
 
 RUN apk add --no-cache ffmpeg python3 py3-waitress
 COPY --from=media /mediamtx /usr/local/bin/mediamtx
+COPY LICENSE /usr/share/licenses/streamfeed/LICENSE
+COPY third_party/mediamtx/LICENSE /usr/share/licenses/mediamtx/LICENSE
 WORKDIR /app
 COPY mediamtx.yml start.sh snapshot.py ./
 USER 65534:65534

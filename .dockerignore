@@ -3,3 +3,5 @@
 !mediamtx.yml
 !start.sh
 !snapshot.py
+!LICENSE
+!third_party/mediamtx/LICENSE

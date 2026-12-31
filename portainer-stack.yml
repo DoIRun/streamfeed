@@ -1,4 +1,4 @@
-# Docker Standalone on Portainer. Select the GitHub registry and load the stack variables.
+# Portainer on Docker Standalone. Load your private stack variables before deployment.
 services:
   streamfeed:
     image: ghcr.io/doirun/streamfeed:${STREAMFEED_TAG:-main}

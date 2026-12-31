@@ -17,8 +17,8 @@ MediaMTX keeps the incoming stream in memory with recording disabled. FFmpeg run
 Use Docker Standalone. This stack shares the existing Traefik network and needs no database, message broker, host volume, Docker socket or extra Traefik entrypoint. The DNS name must resolve on both the GoPro network and the viewer network to the NAS running Traefik.
 
 1. Run `python configure.py camera.example.net 192.168.1.10 192.168.1.0/24` on a trusted computer, substituting your hostname, NAS IPv4 address and permitted client network. It creates **private/portainer.env** and **private/connections.txt**. Keep both private. The generated keys grant separate publishing and snapshot access.
-2. In Portainer, select an authenticated registry for `ghcr.io` with permission to pull `ghcr.io/doirun/streamfeed`. A private GHCR image requires package read access. See [GitHub's registry guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
-3. Choose **Stacks → Add stack → Repository**. Name the stack `streamfeed`. Select a Git source with read access to [DoIRun/streamfeed](https://github.com/DoIRun/streamfeed.git). Use reference `refs/heads/main` and Compose path `portainer-stack.yml`. Alternatively, upload just that YAML in the [Portainer stack editor](https://docs.portainer.io/user/docker/stacks/add). Git credentials and image registry credentials are separate.
+2. Portainer can pull the public `ghcr.io/doirun/streamfeed:main` image anonymously. Leave registry authentication off. The camera and snapshot keys in the stack remain private.
+3. Choose **Stacks → Add stack → Repository**. Name the stack `streamfeed`. Use `https://github.com/DoIRun/streamfeed.git` with Git authentication off, reference `refs/heads/main` and Compose path `portainer-stack.yml`. Alternatively, upload that YAML in the [Portainer stack editor](https://docs.portainer.io/user/docker/stacks/add).
 4. Load **portainer.env** in the stack's environment variables and deploy. Only the NAS LAN address receives TCP 1935. Keep that port off the internet. Plain RTMP carries the camera key and stream unencrypted. Use it on a trusted LAN. HTTPS uses the external `traefik_proxy` network, `websecure` entrypoint and `cloudflare` resolver. The snapshot service has no HTTP host port.
 5. Open the health URL from **connections.txt**. Expect `Receiver running` even while the camera is off. If Traefik returns 403, check the client address it sees against `STREAMFEED_LAN`. If TLS fails, check the DNS record and the existing certificate resolver.
 
@@ -55,3 +55,7 @@ Each request waits for the next video keyframe. A stream with a two-second keyfr
 Run `python tests/smoke.py` with Docker Compose v2 and Python 3.11 or newer. The test builds the image, starts a temporary loopback stack, and publishes synthetic H.264 with silent AAC. It checks two distinct JPEGs, rejected keys, and HTTP 503 before and after the stream. No real camera or NAS is used.
 
 The default `compose.yaml` is a local development stack bound to loopback with HTTP on port 8787. Set `PUBLISH_KEY` and `SNAPSHOT_KEY` before running `docker compose up --build`. Use the separate `portainer-stack.yml` for the NAS. Pushes to main must pass the test before GitHub Actions publishes Linux AMD64 and ARM64 images to GHCR. No NAS settings or camera credentials belong in the build.
+
+## License
+
+Streamfeed's own code is available under the [MIT License](LICENSE). The image also includes [MediaMTX](third_party/mediamtx/LICENSE), [FFmpeg](https://ffmpeg.org/legal.html), Python, Waitress and other Alpine packages. Each dependency retains its own license.
