@@ -1,0 +1,7 @@
+.env*
+*.env
+private/
+__pycache__/
+*.pyc
+*.jpg
+*.tar*

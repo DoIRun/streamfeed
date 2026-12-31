@@ -1,0 +1,21 @@
+services:
+  relay:
+    build: .
+    ports:
+      - "${NAS_IP:-127.0.0.1}:${RTMP_PORT:-1935}:1935/tcp"
+      - "${NAS_IP:-127.0.0.1}:${SNAPSHOT_PORT:-8787}:8080/tcp"
+    environment:
+      PUBLISH_KEY: ${PUBLISH_KEY:?Set PUBLISH_KEY in .env}
+      SNAPSHOT_KEY: ${SNAPSHOT_KEY:?Set SNAPSHOT_KEY in .env}
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 96
+    restart: "on-failure:3"
+    logging:
+      options:
+        max-size: "1m"
+        max-file: "2"

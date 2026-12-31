@@ -1,0 +1,40 @@
+# Docker Standalone on Portainer. Select the GitHub registry and load the stack variables.
+services:
+  streamfeed:
+    image: ghcr.io/doirun/streamfeed:${STREAMFEED_TAG:-main}
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "${NAS_IP:?Set the NAS LAN IPv4 address}:${RTMP_PORT:-1935}:1935/tcp"
+    environment:
+      PUBLISH_KEY: ${PUBLISH_KEY:?Set a private publish key in Portainer}
+      SNAPSHOT_KEY: ${SNAPSHOT_KEY:?Set a separate snapshot key in Portainer}
+    networks:
+      - traefik_proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_proxy
+      - traefik.http.routers.streamfeed.rule=Host(`${STREAMFEED_DOMAIN:?Set your Pi-hole hostname}`)
+      - traefik.http.routers.streamfeed.entrypoints=websecure
+      - traefik.http.routers.streamfeed.tls=true
+      - traefik.http.routers.streamfeed.tls.certresolver=cloudflare
+      - traefik.http.routers.streamfeed.observability.accesslogs=false
+      - traefik.http.routers.streamfeed.middlewares=streamfeed-lan
+      - traefik.http.middlewares.streamfeed-lan.ipallowlist.sourcerange=${STREAMFEED_LAN:?Set the allowed LAN CIDR}
+      - traefik.http.routers.streamfeed.service=streamfeed
+      - traefik.http.services.streamfeed.loadbalancer.server.port=8080
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 96
+    logging:
+      options:
+        max-size: "1m"
+        max-file: "2"
+
+networks:
+  traefik_proxy:
+    external: true
