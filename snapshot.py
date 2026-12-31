@@ -49,7 +49,7 @@ def app(environ, start_response):
     finally:
         DECODERS.release()
     if not image:
-        return respond("503 Service Unavailable", b"No live frame. Check the stream in Quik.\n",
+        return respond("503 Service Unavailable", b"No live frame. Check the RTMP publisher.\n",
                        extra=[("Retry-After", "2")])
     return respond("200 OK", image, "image/jpeg")
 

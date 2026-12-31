@@ -1,60 +1,87 @@
 # Streamfeed
 
-Streamfeed takes one live RTMP camera feed and serves a fresh JPEG on request. A GoPro HERO10 can send the feed over home Wi-Fi while a computer running Board Capture reads snapshots over HTTPS.
+Get a fresh JPEG from a live RTMP stream on your private network. Point a camera or encoder at Streamfeed, then open a URL whenever you need a photo.
 
-```text
-HERO10  ->  NAS TCP 1935  ->  MediaMTX
-                                 ^
-                           FFmpeg reads one keyframe per request
-                                 |
-Board Capture  ->  Traefik HTTPS 443  ->  Streamfeed HTTP 8080
+Streamfeed accepts one publisher at a time. MediaMTX keeps the stream in memory. Each snapshot request starts FFmpeg to extract the next video keyframe at the stream's resolution. Streamfeed discards audio and saves no video or photos. If you want to keep a photo, save it on the device that requested it.
+
+## Capture a photo
+
+Use the URLs in `private/connections.txt` after [setting up the receiver](#deploy-with-portainer).
+
+1. Paste the **RTMP publish URL** into your camera or encoder and start streaming. If it asks for two fields, use `rtmp://HOST:1935/live` as the server and the publish key as the stream key.
+2. Open the **JPEG snapshot URL** in a browser. Refresh for a new photo, or save the image to keep a copy.
+3. Stop the publisher when you're done. While the stream is offline, snapshot requests return HTTP 503 so you can tell when a fresh image is unavailable.
+
+Any HTTP client can request a photo. For example, set `SNAPSHOT_URL` to the private JPEG URL in your environment, then run the following command.
+
+```sh
+curl --fail --show-error --output photo.jpg "$SNAPSHOT_URL"
 ```
 
-MediaMTX keeps the incoming stream in memory with recording disabled. FFmpeg runs only when a snapshot is requested, discards audio, and pipes one JPEG to the client. There is no media directory, saved video, or last-picture fallback. The camera sends video and potentially audio for the entire live session. Board Capture can still save observations on its own computer.
+A 1080p stream yields a 1920 × 1080 JPEG. With a two-second keyframe interval, a request may wait about two seconds for the next frame.
 
 ## Deploy with Portainer
 
-Use Docker Standalone. This stack shares the existing Traefik network and needs no database, message broker, host volume, Docker socket or extra Traefik entrypoint. The DNS name must resolve on both the GoPro network and the viewer network to the NAS running Traefik.
+The [Portainer stack](portainer-stack.yml) runs on Docker Standalone. The publisher sends RTMP directly to the Docker host on TCP port 1935. Clients request photos over HTTPS through Traefik.
 
-1. Run `python configure.py camera.example.net 192.168.1.10 192.168.1.0/24` on a trusted computer, substituting your hostname, NAS IPv4 address and permitted client network. It creates **private/portainer.env** and **private/connections.txt**. Keep both private. The generated keys grant separate publishing and snapshot access.
-2. Portainer can pull the public `ghcr.io/doirun/streamfeed:main` image anonymously. Leave registry authentication off. The camera and snapshot keys in the stack remain private.
-3. Choose **Stacks → Add stack → Repository**. Name the stack `streamfeed`. Use `https://github.com/DoIRun/streamfeed.git` with Git authentication off, reference `refs/heads/main` and Compose path `portainer-stack.yml`. Alternatively, upload that YAML in the [Portainer stack editor](https://docs.portainer.io/user/docker/stacks/add).
-4. Load **portainer.env** in the stack's environment variables and deploy. Only the NAS LAN address receives TCP 1935. Keep that port off the internet. Plain RTMP carries the camera key and stream unencrypted. Use it on a trusted LAN. HTTPS uses the external `traefik_proxy` network, `websecure` entrypoint and `cloudflare` resolver. The snapshot service has no HTTP host port.
-5. Open the health URL from **connections.txt**. Expect `Receiver running` even while the camera is off. If Traefik returns 403, check the client address it sees against `STREAMFEED_LAN`. If TLS fails, check the DNS record and the existing certificate resolver.
+- Point an internal DNS name at the Docker host's LAN address. Both the publisher and the clients must be able to resolve it.
+- The stack expects an external Docker network named `traefik_proxy`, a Traefik entrypoint named `websecure` and a TLS certificate resolver named `cloudflare`. Adjust the stack if your names differ.
+- **Keep RTMP on a trusted network.** The stream and publish key travel unencrypted. Keep the RTMP port closed to the internet.
 
-The deployment uses the tested `main` image. To pin or roll back a build, set `STREAMFEED_TAG` to `sha-<full Git commit>` and redeploy. Set `RTMP_PORT` if TCP 1935 is busy and use the same port in Quik. Stop the stack between games if desired.
+### 1. Generate private settings
 
-## Start a game
-
-1. Pair the GoPro with Quik. On the camera screen, open **Live Stream → RTMP**. Some Quik versions show **Control Your GoPro → Live → Set Up Live → RTMP**. Select home Wi-Fi.
-2. Paste the complete RTMP URL from **connections.txt** into Quik. Select 1080p, turn off saving a copy to the SD card, and start the stream. See [GoPro's RTMP instructions](https://gopro.my.site.com/GoProSupportHUB/s/article/How-To-Live-Stream-From-Your-GoPro?language=en_US).
-3. Open the live JPEG URL from that file. Refresh to request another frame. Use the same URL for Board Capture. With calibration markers on the table, run the first command once. Recalibrate after moving the camera or changing stream dimensions.
+On a trusted computer with Python 3, replace the example hostname, Docker host IPv4 address and permitted client network with your own values.
 
 ```sh
-board-capture calibrate --snapshot-url "https://HOST/READ_KEY/snapshot.jpg" --output table.json
-board-capture snapshot --snapshot-url "https://HOST/READ_KEY/snapshot.jpg" --layout table.json --output observations
-board-capture watch --snapshot-url "https://HOST/READ_KEY/snapshot.jpg" --layout table.json --interval 4 --output observations
+git clone https://github.com/DoIRun/streamfeed.git
+cd streamfeed
+python configure.py camera.example.net 192.168.1.10 192.168.1.0/24
 ```
 
-4. Stop the live stream in Quik when done. An offline request returns HTTP 503. Restart the Board Capture watcher if it exits during an interruption.
+The helper creates two local files. Keep both private.
 
-## How snapshots behave
-
-| Request or result | Meaning |
+| File | Use |
 | --- | --- |
-| `rtmp://HOST:1935/live/PUBLISH_KEY` | One publisher at a time. Only the internal FFmpeg process can read RTMP. |
-| `GET /healthz` | The receiver is up. This does not require a live camera. |
-| `GET /SNAPSHOT_KEY/snapshot.jpg` | One uncached JPEG at the stream's resolution. A 1080p feed produces 1920 × 1080 pixels. |
-| 404 | Wrong key or path. |
-| 503 | Camera offline, no usable keyframe within six seconds, or both decoder slots busy. |
+| `private/portainer.env` | Load these settings in Portainer. They include separate publish and snapshot keys. |
+| `private/connections.txt` | Copy the publish URL to the encoder and the snapshot URL to clients. Each URL grants access to its corresponding operation. |
 
-Each request waits for the next video keyframe. A stream with a two-second keyframe interval can add roughly two seconds per observation. The original photo-mode resolution is unavailable. If Quik cannot connect, check Wi-Fi isolation, DNS on the camera network and the NAS firewall. The publish key and snapshot key must be distinct, each 16–64 letters, digits, hyphens or underscores. These URLs are credentials. The stack disables access logs for this Traefik router, but browsers and command history can retain URLs. Rotate the keys by generating a fresh private directory and reloading the stack variables.
+Use `--port 1936` to choose a different RTMP port. The helper refuses to overwrite an existing directory. To rotate keys, generate settings in a new private location, reload the stack variables and update both URLs.
 
-## Build and verification
+### 2. Deploy the stack
 
-Run `python tests/smoke.py` with Docker Compose v2 and Python 3.11 or newer. The test builds the image, starts a temporary loopback stack, and publishes synthetic H.264 with silent AAC. It checks two distinct JPEGs, rejected keys, and HTTP 503 before and after the stream. No real camera or NAS is used.
+In Portainer, choose **Stacks → Add stack → Repository** and enter these settings.
 
-The default `compose.yaml` is a local development stack bound to loopback with HTTP on port 8787. Set `PUBLISH_KEY` and `SNAPSHOT_KEY` before running `docker compose up --build`. Use the separate `portainer-stack.yml` for the NAS. Pushes to main must pass the test before GitHub Actions publishes Linux AMD64 and ARM64 images to GHCR. No NAS settings or camera credentials belong in the build.
+| Setting | Value |
+| --- | --- |
+| Name | `streamfeed` |
+| Repository URL | `https://github.com/DoIRun/streamfeed.git` |
+| Git authentication | Off |
+| Repository reference | `refs/heads/main` |
+| Compose path | `portainer-stack.yml` |
+
+Under **Environment variables**, load `private/portainer.env` and deploy the stack. The stack pulls `ghcr.io/doirun/streamfeed:main`. To pin a build, set `STREAMFEED_TAG` to `sha-<full Git commit>` and redeploy.
+
+### 3. Check the receiver
+
+Open the **Receiver health URL** from `private/connections.txt`. You should see `Receiver running` even before you start streaming. Then [capture a photo](#capture-a-photo).
+
+| Request or response | What to expect |
+| --- | --- |
+| `GET /healthz` | Checks the receiver independently of the publisher. |
+| `GET /SNAPSHOT_KEY/snapshot.jpg` | Returns one JPEG with `Cache-Control: no-store`. |
+| HTTP 403 | Check the client IP address seen by Traefik against `STREAMFEED_LAN`. |
+| HTTP 404 | Check the path and snapshot key. The publish key cannot read photos. |
+| HTTP 503 | Check that the stream is live and sends a usable keyframe within six seconds. If two requests are already decoding frames, retry after the delay in `Retry-After`. |
+
+If the publisher cannot connect, check DNS, network isolation and the Docker host's firewall. The stack disables Traefik access logs for this router. Browser history and client logs can still contain private URLs.
+
+## Test locally
+
+Run `python tests/smoke.py` with Python 3.11 or newer and Docker Compose v2. The test builds the image, publishes a synthetic H.264 stream with silent AAC, checks that two JPEGs differ, verifies key isolation and checks offline responses before and after streaming. It removes the test stack when finished.
+
+For manual testing, set distinct `PUBLISH_KEY` and `SNAPSHOT_KEY` values and run `docker compose up --build`. Each key must contain 16–64 letters, digits, hyphens or underscores. The [development stack](compose.yaml) listens on loopback by default, with RTMP on port 1935 and HTTP on port 8787.
+
+GitHub Actions runs the smoke test before publishing Linux AMD64 and ARM64 images for pushes to `main`.
 
 ## License
 
