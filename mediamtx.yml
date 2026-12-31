@@ -21,3 +21,6 @@ paths:
     record: false
     runOnInit: python3 -Bu /app/snapshot.py
     runOnInitRestart: true
+    # Log the publisher lifecycle without printing the private path.
+    runOnOnline: date -u '+%Y-%m-%dT%H:%M:%SZ Stream started'
+    runOnOffline: date -u '+%Y-%m-%dT%H:%M:%SZ Stream stopped'

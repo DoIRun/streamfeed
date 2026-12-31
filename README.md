@@ -75,9 +75,22 @@ Open the **Receiver health URL** from `private/connections.txt`. You should see 
 
 If the publisher cannot connect, check DNS, network isolation and the Docker host's firewall. The stack disables Traefik access logs for this router. Browser history and client logs can still contain private URLs.
 
+## View activity
+
+In Portainer, open **Containers**, select the Streamfeed container and choose **Logs**. Times are in UTC. Stream events come from the RTMP publisher, so you can see when it connects and disconnects even if nobody requests a photo.
+
+```text
+2026-06-01T12:00:00Z Stream started
+2026-06-01T12:00:05Z JPEG requested id=1
+2026-06-01T12:00:06Z JPEG ready id=1 status=200 bytes=184320 elapsed_ms=897
+2026-06-01T12:01:00Z Stream stopped
+```
+
+Match each request to its result by ID. A 503 includes `reason=no_frame` or `reason=busy`. A rejected snapshot URL produces a 404 entry. These events omit URLs, keys and image data. Health checks stay silent.
+
 ## Test locally
 
-Run `python tests/smoke.py` with Python 3.11 or newer and Docker Compose v2. The test builds the image, publishes a synthetic H.264 stream with silent AAC, checks that two JPEGs differ, verifies key isolation and checks offline responses before and after streaming. It removes the test stack when finished.
+Run `python tests/smoke.py` with Python 3.11 or newer and Docker Compose v2. The test builds the image, publishes a synthetic H.264 stream with silent AAC, checks that two JPEGs differ, verifies key isolation and checks offline responses before and after streaming. It also checks stream and snapshot events and verifies that neither key appears in the logs. It removes the test stack when finished.
 
 For manual testing, set distinct `PUBLISH_KEY` and `SNAPSHOT_KEY` values and run `docker compose up --build`. Each key must contain 16–64 letters, digits, hyphens or underscores. The [development stack](compose.yaml) listens on loopback by default, with RTMP on port 1935 and HTTP on port 8787.
 

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import time
@@ -50,6 +51,36 @@ def check_stack():
     assert PUBLISH not in str(labels) and READ not in str(labels)
 
 
+def receiver_logs():
+    return compose("logs", "--no-color", "--no-log-prefix", "relay")
+
+
+def wait_for_event(event):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if event in receiver_logs():
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"Missing log event: {event}")
+
+
+def check_logs(frames):
+    logs = receiver_logs()
+    assert PUBLISH not in logs and READ not in logs
+    assert "/healthz" not in logs and "/snapshot.jpg" not in logs
+    assert logs.count("Stream started") == logs.count("Stream stopped") == 1
+    assert logs.count("JPEG request rejected status=404") == 2
+    assert logs.count("JPEG requested id=") == 4
+    assert logs.count("status=503 reason=no_frame") == 2
+    for number, frame in enumerate(frames, start=2):
+        event = f"JPEG ready id={number} status=200 bytes={len(frame)} elapsed_ms="
+        assert re.search(event + r"\d+", logs)
+        assert logs.index(f"JPEG requested id={number}") < logs.index(event)
+    for line in logs.splitlines():
+        if "JPEG " in line or "Stream " in line:
+            time.strptime(line.split()[0], "%Y-%m-%dT%H:%M:%SZ")
+
+
 def test():
     check_stack()
     try:
@@ -68,18 +99,20 @@ def test():
             "-c:a", "aac", "-f", "flv", f"rtmp://relay:1935/live/{PUBLISH}",
         )
         try:
-            time.sleep(2)
+            wait_for_event("Stream started")
             frames = [request(still, 200) for _ in range(2)]
             assert frames[0] != frames[1]
             assert all(x.startswith(b"\xff\xd8\xff") and x.endswith(b"\xff\xd9") for x in frames)
             request(base + "/wrong/snapshot.jpg", 404)
         finally:
             subprocess.run(["docker", "stop", "-t", "2", camera], check=True, timeout=15)
+        wait_for_event("Stream stopped")
         request(still, 503)
         request(base + "/healthz", 200)
-        print("Portainer config, offline, live, key isolation and disconnect checks passed.")
+        check_logs(frames)
+        print("Portainer config, offline, live, key isolation, disconnect and logging checks passed.")
     except Exception:
-        print(compose("logs", "--tail", "30", "relay"))
+        print(receiver_logs().replace(PUBLISH, "[redacted]").replace(READ, "[redacted]"))
         raise
     finally:
         compose("down", "--remove-orphans")
